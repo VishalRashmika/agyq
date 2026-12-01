@@ -7,7 +7,7 @@
   "on_failure": "retry-at-end",
   "agy": {
     "binary": "agy",
-    "model": "gemini-3.8-flash-high",
+    "model": "gemini-4-hydrogen-high",
     "effort": "high",
     "permission_mode": "dangerously-skip-permissions",
     "success_statuses": ["SUCCESS"],

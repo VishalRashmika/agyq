@@ -415,6 +415,117 @@ func TestRunInit_FlagsAndErrors(t *testing.T) {
 	if code != ExitUsage {
 		t.Errorf("expected ExitUsage for unknown flag, got %d", code)
 	}
+
+	// Test invalid --effort value
+	out.Reset()
+	errb.Reset()
+	code = app.Run([]string{"init", "--effort", "bogus", tmp}, &out, &errb)
+	if code != ExitUsage {
+		t.Errorf("expected ExitUsage for invalid effort value, got %d", code)
+	}
+}
+
+func TestRunInit_InteractiveModelAndEffortSelection(t *testing.T) {
+	t.Run("selects discovered model and effort via multiple choice", func(t *testing.T) {
+		tmp := t.TempDir()
+		if err := os.Mkdir(filepath.Join(tmp, ".git"), 0755); err != nil {
+			t.Fatal(err)
+		}
+
+		app := NewApp(nil, nil).
+			WithModelsLister(func(ctx context.Context, binary string) ([]application.ModelOption, error) {
+				return []application.ModelOption{
+					{ID: "gemini-4-hydrogen-high", Label: "Gemini 4 Hydrogen (High)"},
+					{ID: "gemini-4-hydrogen-xhigh", Label: "Gemini 4 Hydrogen (XHigh)"},
+				}, nil
+			}).
+			WithStdin(strings.NewReader("99\n2\n4\n")) // invalid choice '99', then option 2 (xhigh model), then option 4 (xhigh effort)
+
+		var out, errb bytes.Buffer
+		code := app.Run([]string{"init", tmp}, &out, &errb)
+		if code != ExitOK {
+			t.Fatalf("init exit = %d, want 0; stderr=%s", code, errb.String())
+		}
+
+		outStr := out.String()
+		if !strings.Contains(outStr, "[1] gemini-4-hydrogen-high (Gemini 4 Hydrogen (High))") {
+			t.Errorf("expected model choice 1 in prompt, got:\n%s", outStr)
+		}
+		if !strings.Contains(outStr, "[2] gemini-4-hydrogen-xhigh (Gemini 4 Hydrogen (XHigh))") {
+			t.Errorf("expected model choice 2 in prompt, got:\n%s", outStr)
+		}
+		if !strings.Contains(outStr, "Invalid choice") {
+			t.Errorf("expected invalid choice reprompt, got:\n%s", outStr)
+		}
+		if !strings.Contains(outStr, "[4] xhigh") {
+			t.Errorf("expected effort options in prompt, got:\n%s", outStr)
+		}
+
+		cfgData, err := os.ReadFile(filepath.Join(tmp, "agyq.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(cfgData), `"model": "gemini-4-hydrogen-xhigh"`) {
+			t.Errorf("expected selected model in agyq.json, got:\n%s", string(cfgData))
+		}
+		if !strings.Contains(string(cfgData), `"effort": "xhigh"`) {
+			t.Errorf("expected selected effort in agyq.json, got:\n%s", string(cfgData))
+		}
+	})
+
+	t.Run("custom model slug fallback and omit effort", func(t *testing.T) {
+		tmp := t.TempDir()
+		app := NewApp(nil, nil).
+			WithModelsLister(func(ctx context.Context, binary string) ([]application.ModelOption, error) {
+				return nil, errors.New("offline")
+			}).
+			// Fallback has 4 models: [5] Custom model slug -> "my-custom-model", then [6] Omit effort
+			WithStdin(strings.NewReader("5\nmy-custom-model\n6\n"))
+
+		var out, errb bytes.Buffer
+		code := app.Run([]string{"init", tmp}, &out, &errb)
+		if code != ExitOK {
+			t.Fatalf("init exit = %d, want 0; stderr=%s", code, errb.String())
+		}
+
+		cfgData, err := os.ReadFile(filepath.Join(tmp, "agyq.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(cfgData), `"model": "my-custom-model"`) {
+			t.Errorf("expected custom model in agyq.json, got:\n%s", string(cfgData))
+		}
+		if strings.Contains(string(cfgData), `"effort"`) {
+			t.Errorf("expected effort omitted from agyq.json, got:\n%s", string(cfgData))
+		}
+	})
+
+	t.Run("cli flags --model and --effort bypass prompts", func(t *testing.T) {
+		tmp := t.TempDir()
+		listerCalled := false
+		app := NewApp(nil, nil).
+			WithModelsLister(func(ctx context.Context, binary string) ([]application.ModelOption, error) {
+				listerCalled = true
+				return nil, nil
+			}).
+			WithStdin(strings.NewReader(""))
+
+		var out, errb bytes.Buffer
+		code := app.Run([]string{"init", "--model", "gemini-4-hydrogen-xhigh", "--effort", "xhigh", tmp}, &out, &errb)
+		if code != ExitOK {
+			t.Fatalf("init exit = %d, want 0; stderr=%s", code, errb.String())
+		}
+		if listerCalled {
+			t.Errorf("expected model lister not to be called when --model flag is provided")
+		}
+		cfgData, err := os.ReadFile(filepath.Join(tmp, "agyq.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(cfgData), `"model": "gemini-4-hydrogen-xhigh"`) || !strings.Contains(string(cfgData), `"effort": "xhigh"`) {
+			t.Errorf("expected flag values in agyq.json, got:\n%s", string(cfgData))
+		}
+	})
 }
 
 func TestRunReset_CleanArchive(t *testing.T) {

@@ -1,6 +1,7 @@
 package presentation
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,7 @@ import (
 
 // Set at build time via -ldflags (see Makefile).
 var (
-	Version = "0.0.0-dev"
+	Version = "1.1.0"
 	Commit  = "unknown"
 )
 
@@ -59,6 +60,9 @@ type ControlSubmitterFunc func(stateDir string, cmd application.ControlCommand) 
 // ServiceRunnerFunc executes a system service action (e.g., systemctl action unit).
 type ServiceRunnerFunc func(action string, unitName string) (string, error)
 
+// ModelsListerFunc discovers available models from the agy CLI.
+type ModelsListerFunc func(ctx context.Context, binary string) ([]application.ModelOption, error)
+
 // App is the presentation-layer application coordinating CLI commands.
 type App struct {
 	Checker          application.PreflightChecker
@@ -71,6 +75,8 @@ type App struct {
 	ReadRecentErrors ErrorsReaderFunc
 	ControlSubmitter ControlSubmitterFunc
 	ServiceRunner    ServiceRunnerFunc
+	ListModels       ModelsListerFunc
+	Stdin            io.Reader
 	Context          context.Context
 }
 
@@ -127,6 +133,18 @@ func (a *App) WithControlSubmitter(cs ControlSubmitterFunc) *App {
 // WithServiceRunner configures the system service command runner.
 func (a *App) WithServiceRunner(sr ServiceRunnerFunc) *App {
 	a.ServiceRunner = sr
+	return a
+}
+
+// WithModelsLister configures the model discovery function used by init.
+func (a *App) WithModelsLister(ml ModelsListerFunc) *App {
+	a.ListModels = ml
+	return a
+}
+
+// WithStdin configures the input stream used for interactive prompts.
+func (a *App) WithStdin(r io.Reader) *App {
+	a.Stdin = r
 	return a
 }
 
@@ -1077,6 +1095,8 @@ func (a *App) runInit(args []string, stdout, stderr io.Writer) int {
 	var targetDir string
 	var force bool
 	var permissionMode string = "dangerously-skip-permissions"
+	var selectedModel string
+	var selectedEffort string
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -1088,6 +1108,27 @@ func (a *App) runInit(args []string, stdout, stderr io.Writer) int {
 				i++
 			} else {
 				fmt.Fprintln(stderr, "agyq init: --permission-mode requires a value")
+				return ExitUsage
+			}
+		case "--model":
+			if i+1 < len(args) {
+				selectedModel = strings.TrimSpace(args[i+1])
+				i++
+			} else {
+				fmt.Fprintln(stderr, "agyq init: --model requires a value")
+				return ExitUsage
+			}
+		case "--effort":
+			if i+1 < len(args) {
+				val := strings.TrimSpace(args[i+1])
+				if !isValidEffort(val) {
+					fmt.Fprintf(stderr, "agyq init: invalid --effort %q (must be one of: %s)\n", val, strings.Join(application.EffortOptions, ", "))
+					return ExitUsage
+				}
+				selectedEffort = val
+				i++
+			} else {
+				fmt.Fprintln(stderr, "agyq init: --effort requires a value")
 				return ExitUsage
 			}
 		default:
@@ -1149,7 +1190,30 @@ func (a *App) runInit(args []string, stdout, stderr io.Writer) int {
 	if cfgExisted && !force {
 		fmt.Fprintln(stdout, "  agyq.json already exists (skipped; use --force to overwrite)")
 	} else {
-		content := application.DefaultAgyqConfigJSON(permissionMode)
+		if a.Stdin != nil && (selectedModel == "" || selectedEffort == "") {
+			ctx := a.Context
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			reader := bufio.NewReader(a.Stdin)
+			promptEOF := false
+
+			if selectedModel == "" {
+				selectedModel, promptEOF = promptSelectModel(ctx, reader, stdout, a.ListModels)
+			}
+			if !promptEOF && selectedEffort == "" {
+				selectedEffort, promptEOF = promptSelectEffort(reader, stdout)
+			}
+			if promptEOF {
+				fmt.Fprintln(stdout, "  (non-interactive input; skipping remaining prompts)")
+			}
+		}
+
+		content := application.BuildAgyqConfigJSON(application.InitConfigOptions{
+			PermissionMode: permissionMode,
+			Model:          selectedModel,
+			Effort:         selectedEffort,
+		})
 		if err := os.WriteFile(cfgPath, []byte(content), 0644); err != nil {
 			fmt.Fprintf(stderr, "agyq init: failed to write agyq.json: %v\n", err)
 			return ExitUsage
@@ -1545,7 +1609,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "agyq - sequential prompt queue runner for the Antigravity CLI")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "usage: agyq <command> [flags]")
-	fmt.Fprintln(w, "  init [--force] [--permission-mode mode] [dir] scaffold a new agyq project")
+	fmt.Fprintln(w, "  init [--force] [--model slug] [--effort level] [--permission-mode mode] [dir] scaffold a new agyq project")
 	fmt.Fprintln(w, "  version               print version")
 	fmt.Fprintln(w, "  doctor [--config path] [--queue path] run preflight environment checks")
 	fmt.Fprintln(w, "  plan [--config path] [--dry-run] [queue-file] parse queue and preview plan")
@@ -1559,4 +1623,107 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  reset [--force] [--no-archive] archive previous batch and reset state")
 	fmt.Fprintln(w, "  service <install|status|start|stop> manage systemd service unit")
 	fmt.Fprintln(w, "  help                  show this help")
+}
+
+func isValidEffort(effort string) bool {
+	for _, opt := range application.EffortOptions {
+		if effort == opt {
+			return true
+		}
+	}
+	return false
+}
+
+func readPromptLine(r *bufio.Reader) (string, error) {
+	line, err := r.ReadString('\n')
+	trimmed := strings.TrimSpace(line)
+	if err != nil && trimmed == "" {
+		return "", err
+	}
+	return trimmed, nil
+}
+
+func promptChoice(r *bufio.Reader, stdout io.Writer, maxChoice int) (choice int, eof bool) {
+	fmt.Fprintf(stdout, "Enter choice [1-%d]: ", maxChoice)
+	for {
+		line, err := readPromptLine(r)
+		if err != nil {
+			return 0, true
+		}
+		n, convErr := strconv.Atoi(line)
+		if convErr == nil && n >= 1 && n <= maxChoice {
+			return n, false
+		}
+		fmt.Fprintf(stdout, "  Invalid choice. Please enter a number between 1 and %d: ", maxChoice)
+	}
+}
+
+func promptSelectModel(ctx context.Context, r *bufio.Reader, stdout io.Writer, lister ModelsListerFunc) (model string, eof bool) {
+	var models []application.ModelOption
+	if lister != nil {
+		fmt.Fprintln(stdout, "  Fetching available models from agy...")
+		fetched, err := lister(ctx, "")
+		if err == nil && len(fetched) > 0 {
+			models = fetched
+		} else {
+			fmt.Fprintln(stdout, "  Could not fetch live model list from agy; showing known options.")
+		}
+	}
+	if len(models) == 0 {
+		models = application.FallbackModelOptions
+	}
+
+	fmt.Fprintln(stdout, "\nSelect model for agyq.json:")
+	for i, m := range models {
+		if m.Label != "" {
+			fmt.Fprintf(stdout, "  [%d] %s (%s)\n", i+1, m.ID, m.Label)
+		} else {
+			fmt.Fprintf(stdout, "  [%d] %s\n", i+1, m.ID)
+		}
+	}
+	customIdx := len(models) + 1
+	skipIdx := len(models) + 2
+	fmt.Fprintf(stdout, "  [%d] Custom model slug\n", customIdx)
+	fmt.Fprintf(stdout, "  [%d] Skip (do not set model in agyq.json)\n", skipIdx)
+
+	choice, hitEOF := promptChoice(r, stdout, skipIdx)
+	if hitEOF {
+		return "", true
+	}
+	if choice <= len(models) {
+		return models[choice-1].ID, false
+	}
+	if choice == customIdx {
+		fmt.Fprint(stdout, "Enter custom model slug: ")
+		for {
+			slug, err := readPromptLine(r)
+			if err != nil {
+				return "", true
+			}
+			if slug != "" {
+				return slug, false
+			}
+			fmt.Fprint(stdout, "  Model slug cannot be empty. Enter custom model slug: ")
+		}
+	}
+	return "", false
+}
+
+func promptSelectEffort(r *bufio.Reader, stdout io.Writer) (effort string, eof bool) {
+	efforts := application.EffortOptions
+	fmt.Fprintln(stdout, "\nSelect reasoning effort for agyq.json:")
+	for i, e := range efforts {
+		fmt.Fprintf(stdout, "  [%d] %s\n", i+1, e)
+	}
+	skipIdx := len(efforts) + 1
+	fmt.Fprintf(stdout, "  [%d] Omit (do not set effort in agyq.json)\n", skipIdx)
+
+	choice, hitEOF := promptChoice(r, stdout, skipIdx)
+	if hitEOF {
+		return "", true
+	}
+	if choice <= len(efforts) {
+		return efforts[choice-1], false
+	}
+	return "", false
 }

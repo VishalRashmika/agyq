@@ -132,3 +132,20 @@ type Checkpointer interface {
 	Checkpoint(ctx context.Context, workDir string, n domain.PromptNumber) (ref string, err error)
 	ResetTo(ctx context.Context, workDir, ref string, force bool) error
 }
+
+// ModelOption represents an available model choice discovered from the agy CLI.
+type ModelOption struct {
+	ID    string
+	Label string
+}
+
+// EffortOptions lists the supported thinking effort levels accepted by agy --effort.
+var EffortOptions = []string{"low", "medium", "high", "xhigh", "max"}
+
+// FallbackModelOptions lists known model choices when live discovery from agy is unavailable.
+var FallbackModelOptions = []ModelOption{
+	{ID: "gemini-4-hydrogen-high", Label: "Gemini 4 Hydrogen (High)"},
+	{ID: "gemini-4-hydrogen-xhigh", Label: "Gemini 4 Hydrogen (XHigh)"},
+	{ID: "gemini-4-hydrogen-medium", Label: "Gemini 4 Hydrogen (Medium)"},
+	{ID: "gemini-4-hydrogen-low", Label: "Gemini 4 Hydrogen (Low)"},
+}

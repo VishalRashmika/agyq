@@ -8,7 +8,7 @@
 
 Sequential, crash-safe prompt queue runner for the **Antigravity CLI (`agy`)**, engineered for autonomous, unattended execution overnight on a local workstation, Linux VM, or home server.
 
-> **Status:** Production-ready (`v1.0.0`). Standard library only (zero external dependencies).
+> **Status:** Production-ready (`v1.1.0`). Standard library only (zero external dependencies).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/VishalRashmika/agyq/assets/agyq-demo.webp" alt="agyq Demo Walkthrough" width="100%">
@@ -163,7 +163,7 @@ agyq init
 
 This scaffolds and configures everything needed:
 - **`queue.md`**: Starter prompt queue with formatting examples (`# #1 Title`).
-- **`agyq.json`**: Pre-configured with `"permission_mode": "dangerously-skip-permissions"` and `"on_failure": "retry-at-end"` by default, allowing headless tool execution (terminal commands, file creation, and edits) without human confirmation prompts.
+- **`agyq.json`**: Interactive multiple-choice setup prompts you to choose your **model** (fetched live from `agy models`) and **reasoning effort** (`low`, `medium`, `high`, `xhigh`, `max`) and writes them directly into `agyq.json`. Pre-configured with `"permission_mode": "dangerously-skip-permissions"` and `"on_failure": "retry-at-end"`.
 - **`AGENTS.md`**: Autonomous worker guidelines auto-loaded by `agy`, instructing the agent to always modify files directly and run tests rather than merely explaining solutions in text.
 - **`.gitignore`**: Automatically appends `.agyq/`, `queue.md`, cache files, and logs so runtime state is never accidentally committed to Git.
 - **Doctor Preflight**: Executes a 9-point diagnostic verifying the `agy` binary, login credentials, and repository readiness.

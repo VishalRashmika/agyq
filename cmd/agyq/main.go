@@ -102,7 +102,9 @@ func main() {
 		WithEventsReader(eventsReader).
 		WithErrorsReader(errorsReader).
 		WithControlSubmitter(infrastructure.WriteControlCommand).
-		WithServiceRunner(serviceRunner)
+		WithServiceRunner(serviceRunner).
+		WithModelsLister(infrastructure.ListAgyModels).
+		WithStdin(os.Stdin)
 
 	os.Exit(app.Run(os.Args[1:], os.Stdout, os.Stderr))
 }

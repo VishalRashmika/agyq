@@ -1,7 +1,7 @@
 .PHONY: build test lint fmt check clean
 
 GO ?= go
-VERSION ?= 0.0.0-dev
+VERSION ?= 1.1.0
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -X agyq/internal/presentation.Version=$(VERSION) -X agyq/internal/presentation.Commit=$(COMMIT)
 

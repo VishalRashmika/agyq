@@ -13,10 +13,10 @@ This document defines all configuration options supported by `agyq.json`.
   "state_dir": ".agyq",
   "prompt_timeout": "90m",
   "recovery": "resume",
-  "on_failure": "stop",
+  "on_failure": "retry-at-end",
   "agy": {
     "binary": "agy",
-    "model": "gemini-3.8-flash-high",
+    "model": "gemini-4-hydrogen-high",
     "effort": "high",
     "permission_mode": "dangerously-skip-permissions",
     "success_statuses": ["SUCCESS"],
@@ -65,8 +65,8 @@ Controls how `agy` is called under the hood.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `binary` | string | `"agy"` | Path or executable name for the Antigravity CLI binary. Auto-discovered if omitted. |
-| `model` | string | `"gemini-3.8-flash-high"` | Gemini model used by the agent (`gemini-3.8-flash-high`, `gemini-3.8-pro`, `gemini-2.5-pro`). |
-| `effort` | string | `"high"` | Thinking effort level (`"low"`, `"medium"`, `"high"`). |
+| `model` | string | *(chosen during `init`)* | Gemini model slug used by the agent (e.g. `gemini-4-hydrogen-high`, `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-medium`, `gemini-4-hydrogen-low`). Run `agy models` to list available slugs. |
+| `effort` | string | *(chosen during `init`)* | Thinking effort level (`"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`). |
 | `permission_mode` | string | `"dangerously-skip-permissions"` | Headless tool approval mode: `"dangerously-skip-permissions"` or `"settings-allowlist"`. |
 | `success_statuses` | string[] | `["SUCCESS"]` | List of JSON envelope status strings considered successful outcomes. |
 | `use_pty` | boolean | `false` | When `true`, invokes `agy` attached to a pseudo-terminal device. |

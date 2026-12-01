@@ -40,21 +40,24 @@ The following flags can be passed to commands that read configuration (`plan`, `
 ## Command Reference
 
 ### `agyq init`
-Initializes a new `agyq` project in the current git repository.
+Initializes a new `agyq` project in the target git repository, prompting interactively with multiple-choice options for your **model** (from `agy models`) and **effort** level.
 
 ```bash
-agyq init [--user <name>] [--no-doctor]
+agyq init [--force] [--model <slug>] [--effort <level>] [--permission-mode <mode>] [dir]
 ```
 
 - **Flags:**
-  - `--user <name>`: Custom system username for service definitions.
-  - `--no-doctor`: Skip preflight doctor checks during initialization.
+  - `--force`, `-f`: Overwrite existing `queue.md` and `agyq.json`.
+  - `--model <slug>`: Non-interactively specify the model slug to write to `agyq.json` (skips model prompt).
+  - `--effort <level>`: Non-interactively specify the thinking effort (`low`, `medium`, `high`, `xhigh`, `max`).
+  - `--permission-mode <mode>`: Permission mode (`dangerously-skip-permissions` or `settings-allowlist`).
 - **Actions:**
+  - Prompts user to select model (fetched live from `agy models`, or custom/skip) and reasoning effort level.
   - Creates starter `queue.md` with prompt examples if not present.
-  - Creates default `agyq.json` with `"permission_mode": "dangerously-skip-permissions"` if not present.
+  - Creates `agyq.json` with your chosen model, effort, `"permission_mode"`, and `"on_failure": "retry-at-end"`.
   - Creates `AGENTS.md` with autonomous agent guidelines (ensuring code modifications rather than advice) if not present.
-  - Appends `.agyq/` to `.gitignore` if not present.
-  - Runs all 9 preflight doctor checks.
+  - Appends `.agyq/`, `queue.md`, `agyq.json`, cache, and log entries to `.gitignore`.
+  - Runs preflight doctor checks.
 - **Exit Codes:** `0` (Success), `2` (Not a git repo or invalid flag), `3` (Doctor check failed).
 
 ---
